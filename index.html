@@ -11,7 +11,6 @@
       <h1>財務分析（バランスシートから算出）</h1>
       <div class="actions">
         <button id="sampleBtn" class="btn secondary">サンプル入力</button>
-        <button id="importBtn" class="btn secondary">インポート（JSON）</button>
         <button id="pdfBtn" class="btn secondary">PDFから読み込み</button>
         <button id="resetBtn" class="btn">リセット</button>
       </div>
@@ -21,84 +20,108 @@
       <section class="panel inputs">
         <h2>入力（同一単位で入力：円／千円／百万円 など）</h2>
 
-        <div class="group">
-          <h3>資産</h3>
-          <label>
-            <span>流動資産</span>
-            <input type="number" id="currentAssets" inputmode="decimal" />
-          </label>
-          <label>
-            <span>棚卸資産（在庫）</span>
-            <input type="number" id="inventory" inputmode="decimal" />
-            <small>当座比率に使用（任意）</small>
-          </label>
-          <label>
-            <span>固定資産</span>
-            <input type="number" id="nonCurrentAssets" inputmode="decimal" />
-          </label>
+        <div class="chunk-nav">
+          <div class="pills">
+            <button class="pill" data-jump="sec-assets">資産</button>
+            <button class="pill" data-jump="sec-liabilities">負債</button>
+            <button class="pill" data-jump="sec-equity">資本</button>
+            <button class="pill" data-jump="sec-pl">PL</button>
+            <button class="pill" data-jump="sec-optional">任意</button>
+          </div>
+          <div class="chunk-actions">
+            <button id="expandAll" class="btn tertiary">すべて開く</button>
+            <button id="collapseAll" class="btn tertiary">すべて閉じる</button>
+          </div>
         </div>
 
-        <div class="group">
-          <h3>負債</h3>
-          <label>
-            <span>流動負債</span>
-            <input type="number" id="currentLiabilities" inputmode="decimal" />
-          </label>
-          <label>
-            <span>固定負債</span>
-            <input type="number" id="nonCurrentLiabilities" inputmode="decimal" />
-          </label>
-        </div>
+        <details class="chunk" id="sec-assets" open>
+          <summary>資産</summary>
+          <div class="group">
+            <label>
+              <span>流動資産</span>
+              <input type="number" id="currentAssets" inputmode="decimal" />
+            </label>
+            <label>
+              <span>棚卸資産（在庫）</span>
+              <input type="number" id="inventory" inputmode="decimal" />
+              <small>当座比率に使用（任意）</small>
+            </label>
+            <label>
+              <span>固定資産</span>
+              <input type="number" id="nonCurrentAssets" inputmode="decimal" />
+            </label>
+          </div>
+        </details>
 
-        <div class="group">
-          <h3>資本</h3>
-          <label>
-            <span>純資産（自己資本）</span>
-            <input type="number" id="equity" inputmode="decimal" />
-          </label>
-        </div>
+        <details class="chunk" id="sec-liabilities" open>
+          <summary>負債</summary>
+          <div class="group">
+            <label>
+              <span>流動負債</span>
+              <input type="number" id="currentLiabilities" inputmode="decimal" />
+            </label>
+            <label>
+              <span>固定負債</span>
+              <input type="number" id="nonCurrentLiabilities" inputmode="decimal" />
+            </label>
+          </div>
+        </details>
 
-        <div class="group">
-          <h3>損益計算書（PL）</h3>
-          <label>
-            <span>売上高</span>
-            <input type="number" id="netSales" inputmode="decimal" />
-          </label>
-          <label>
-            <span>売上総利益</span>
-            <input type="number" id="grossProfit" inputmode="decimal" />
-          </label>
-          <label>
-            <span>営業利益</span>
-            <input type="number" id="operatingIncome" inputmode="decimal" />
-          </label>
-          <label>
-            <span>当期純利益</span>
-            <input type="number" id="netIncome" inputmode="decimal" />
-          </label>
-          <label>
-            <span>支払利息</span>
-            <input type="number" id="interestExpense" inputmode="decimal" />
-          </label>
-          <label>
-            <span>受取利息・配当金</span>
-            <input type="number" id="interestIncome" inputmode="decimal" />
-          </label>
-        </div>
+        <details class="chunk" id="sec-equity" open>
+          <summary>資本</summary>
+          <div class="group">
+            <label>
+              <span>純資産（自己資本）</span>
+              <input type="number" id="equity" inputmode="decimal" />
+            </label>
+          </div>
+        </details>
 
-        <div class="group">
-          <h3>任意（より詳細な分析）</h3>
-          <label>
-            <span>有利子負債</span>
-            <input type="number" id="interestDebt" inputmode="decimal" />
-            <small>ネットD/E、有利子負債比率に使用</small>
-          </label>
-          <label>
-            <span>現金及び現金同等物</span>
-            <input type="number" id="cash" inputmode="decimal" />
-            <small>ネットD/Eに使用</small>
-          </label>
-        </div>
+        <details class="chunk" id="sec-pl">
+          <summary>損益計算書（PL）</summary>
+          <div class="group">
+            <label>
+              <span>売上高</span>
+              <input type="number" id="netSales" inputmode="decimal" />
+            </label>
+            <label>
+              <span>売上総利益</span>
+              <input type="number" id="grossProfit" inputmode="decimal" />
+            </label>
+            <label>
+              <span>営業利益</span>
+              <input type="number" id="operatingIncome" inputmode="decimal" />
+            </label>
+            <label>
+              <span>当期純利益</span>
+              <input type="number" id="netIncome" inputmode="decimal" />
+            </label>
+            <label>
+              <span>支払利息</span>
+              <input type="number" id="interestExpense" inputmode="decimal" />
+            </label>
+            <label>
+              <span>受取利息・配当金</span>
+              <input type="number" id="interestIncome" inputmode="decimal" />
+            </label>
+          </div>
+        </details>
+
+        <details class="chunk" id="sec-optional">
+          <summary>任意（より詳細な分析）</summary>
+          <div class="group">
+            <label>
+              <span>有利子負債</span>
+              <input type="number" id="interestDebt" inputmode="decimal" />
+              <small>ネットD/E、有利子負債比率に使用</small>
+            </label>
+            <label>
+              <span>現金及び現金同等物</span>
+              <input type="number" id="cash" inputmode="decimal" />
+              <small>ネットD/Eに使用</small>
+            </label>
+          </div>
+        </details>
 
         <div class="note">
           入力はリアルタイムで計算されます。単位は揃えてください。

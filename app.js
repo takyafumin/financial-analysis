@@ -31,10 +31,11 @@
   };
 
   const btnSample = $("sampleBtn");
-  const btnImport = $("importBtn");
   const btnPdf = $("pdfBtn");
   const btnReset = $("resetBtn");
   const inpPdf = $("pdfFile");
+  const btnExpandAll = $("expandAll");
+  const btnCollapseAll = $("collapseAll");
 
   // Helpers
   const toNumber = (v) => {
@@ -121,16 +122,40 @@
     fr.readAsArrayBuffer(file);
   });
 
-  const extractPdfText = async (arrayBuffer) => {
+  // ---------- PDF text extraction (layout-aware) ----------
+  const extractPdfLayout = async (arrayBuffer) => {
     const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-    let all = '';
+    const pages = [];
     for (let p = 1; p <= pdf.numPages; p++) {
       const page = await pdf.getPage(p);
       const tc = await page.getTextContent();
-      const text = tc.items.map(it => (it.str || '')).join(' ');
-      all += `\n\n[PAGE ${p}]\n` + text;
+      // Group text items by y (line) and sort by x
+      const items = tc.items.map((it) => ({
+        t: it.str || '',
+        x: Math.round((it.transform?.[4] || 0) * 100) / 100,
+        y: Math.round((it.transform?.[5] || 0) * 100) / 100,
+      })).filter(it => it.t);
+
+      // Bucket by y with tolerance
+      items.sort((a,b) => a.y === b.y ? a.x - b.x : a.y - b.y);
+      const lines = [];
+      const tol = 2.0; // y tolerance
+      for (const it of items) {
+        let line = lines.find(ln => Math.abs(ln.y - it.y) <= tol);
+        if (!line) { line = { y: it.y, tokens: [] }; lines.push(line); }
+        line.tokens.push({ text: it.t, x: it.x });
+      }
+      for (const ln of lines) ln.tokens.sort((a,b) => a.x - b.x);
+      pages.push({ page: p, lines });
     }
-    return all;
+    return pages;
+  };
+
+  const buildPlainTextFromPages = (pages) => {
+    return pages.map(pg => {
+      const body = pg.lines.map(ln => ln.tokens.map(t => t.text).join(' ')).join('\n');
+      return `\n\n[PAGE ${pg.page}]\n${body}`;
+    }).join('');
   };
 
   const parseNumberToken = (s) => {
@@ -184,6 +209,74 @@
     return { data, unit };
   };
 
+  // Find number to the right of a label on the same line (layout-aware)
+  const findRightNumberOnLine = (line, labelIndex) => {
+    const labelToken = line.tokens[labelIndex];
+    const after = line.tokens.slice(labelIndex + 1);
+    let best = NaN; let bestDx = Infinity;
+    for (const tk of after) {
+      const v = parseNumberToken(tk.text);
+      if (Number.isFinite(v)) {
+        const dx = tk.x - labelToken.x;
+        if (dx >= 0 && dx < bestDx) { best = v; bestDx = dx; }
+      }
+    }
+    return best;
+  };
+
+  const findLabeledNumberFromLines = (pages, labels) => {
+    for (const pg of pages) {
+      for (const line of pg.lines) {
+        for (let i = 0; i < line.tokens.length; i++) {
+          const t = line.tokens[i].text;
+          if (labels.some(lbl => t.includes(lbl))) {
+            const vSame = findRightNumberOnLine(line, i);
+            if (Number.isFinite(vSame)) return vSame;
+            // Fallback: next line, first number near same x position
+            const idx = pg.lines.indexOf(line);
+            const next = pg.lines[idx + 1];
+            if (next) {
+              const labelX = line.tokens[i].x;
+              let best = NaN; let bestDx = Infinity;
+              for (const tk of next.tokens) {
+                const v = parseNumberToken(tk.text);
+                if (Number.isFinite(v)) {
+                  const dx = Math.abs(tk.x - labelX);
+                  if (dx < bestDx) { bestDx = dx; best = v; }
+                }
+              }
+              if (Number.isFinite(best)) return best;
+            }
+          }
+        }
+      }
+    }
+    return NaN;
+  };
+
+  const parseFinancialsFromPages = (pages) => {
+    const allText = buildPlainTextFromPages(pages);
+    const unitMatch = allText.match(/単位[:：]\s*(兆円|億円|百万円|千円|円)/);
+    const unit = unitMatch ? unitMatch[1] : null;
+    const data = {};
+    const pick = (labels) => findLabeledNumberFromLines(pages, labels);
+    data.currentAssets = pick(['流動資産']);
+    data.inventory = pick(['棚卸資産', '在庫']);
+    data.nonCurrentAssets = pick(['固定資産']);
+    data.currentLiabilities = pick(['流動負債']);
+    data.nonCurrentLiabilities = pick(['固定負債']);
+    data.equity = pick(['純資産', '自己資本']);
+    data.interestDebt = pick(['有利子負債']);
+    data.cash = pick(['現金及び現金同等物', '現金及び現金同等物等', '現金及び預金']);
+    data.netSales = pick(['売上高', '売上収益']);
+    data.grossProfit = pick(['売上総利益', '粗利']);
+    data.operatingIncome = pick(['営業利益']);
+    data.netIncome = pick(['当期純利益', '親会社株主に帰属する当期純利益']);
+    data.interestExpense = pick(['支払利息']);
+    data.interestIncome = pick(['受取利息・配当金', '受取利息及び配当金', '受取利息']);
+    return { data, unit };
+  };
+
   const importFromPdfFile = async (file) => {
     if (!ensurePdfWorker()) {
       alert('PDF.jsの読み込みに失敗しました。インターネット接続をご確認ください。');
@@ -191,15 +284,26 @@
     }
     try {
       const ab = await readFileAsArrayBuffer(file);
-      const text = await extractPdfText(ab);
-      const { data, unit } = parseFinancialsFromText(text);
+      // Layout-aware parse first
+      const pages = await extractPdfLayout(ab);
+      let { data, unit } = parseFinancialsFromPages(pages);
+      // If weak result, fallback to plain text parse
+      const foundCount = Object.values(data).filter(v => Number.isFinite(v)).length;
+      if (foundCount < 4) {
+        const plain = buildPlainTextFromPages(pages);
+        ({ data, unit } = parseFinancialsFromText(plain));
+      }
+
+      // Preview and apply
+      const preview = Object.entries(data).reduce((acc, [k,v]) => {
+        if (Number.isFinite(v)) acc[k] = v; return acc;
+      }, {});
+      const ok = confirm(`以下の値を適用しますか？${unit ? `\n単位: ${unit}` : ''}\n\n` + JSON.stringify(preview, null, 2));
+      if (!ok) return;
 
       let filled = 0;
       Object.keys(inputs).forEach((k) => {
-        if (k in data && Number.isFinite(data[k])) {
-          inputs[k].value = data[k];
-          filled++;
-        }
+        if (k in data && Number.isFinite(data[k])) { inputs[k].value = data[k]; filled++; }
       });
       save();
       compute();
@@ -210,37 +314,7 @@
     }
   };
 
-  const importJSON = () => {
-    const tmpl = {
-      currentAssets: 0,
-      inventory: 0,
-      nonCurrentAssets: 0,
-      currentLiabilities: 0,
-      nonCurrentLiabilities: 0,
-      equity: 0,
-      interestDebt: 0,
-      cash: 0,
-      netSales: 0,
-      grossProfit: 0,
-      operatingIncome: 0,
-      netIncome: 0,
-      interestExpense: 0,
-      interestIncome: 0,
-    };
-    const example = JSON.stringify(tmpl, null, 2);
-    const raw = window.prompt("JSONを貼り付けてください（単位を統一）\n例:\n" + example, example);
-    if (!raw) return;
-    try {
-      const data = JSON.parse(raw);
-      Object.keys(inputs).forEach((k) => {
-        if (k in data && Number.isFinite(Number(data[k]))) inputs[k].value = data[k];
-      });
-      save();
-      compute();
-    } catch (e) {
-      alert("JSONの読み込みに失敗しました: " + e.message);
-    }
-  };
+  // (JSONインポート機能は削除しました)
 
   const assess = {
     currentRatio: (x) =>
@@ -493,7 +567,6 @@
     });
   });
   btnSample.addEventListener("click", sample);
-  btnImport.addEventListener("click", importJSON);
   btnPdf.addEventListener("click", () => inpPdf.click());
   inpPdf.addEventListener("change", () => {
     const f = inpPdf.files && inpPdf.files[0];
@@ -504,4 +577,22 @@
   // Init
   load();
   compute();
+
+  // Chunked UI interactions
+  document.querySelectorAll('.chunk-nav .pill').forEach((b) => {
+    b.addEventListener('click', () => {
+      const id = b.getAttribute('data-jump');
+      const sec = document.getElementById(id);
+      if (sec) {
+        sec.open = true;
+        sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  });
+  if (btnExpandAll) btnExpandAll.addEventListener('click', () => {
+    document.querySelectorAll('details.chunk').forEach(d => d.open = true);
+  });
+  if (btnCollapseAll) btnCollapseAll.addEventListener('click', () => {
+    document.querySelectorAll('details.chunk').forEach(d => d.open = false);
+  });
 })();

@@ -52,6 +52,31 @@ label input[type="number"] {
 }
 .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
 
+/* Chunked input UI */
+.chunk-nav {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 8px; margin-bottom: 10px; flex-wrap: wrap;
+}
+.chunk-nav .pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.chunk-nav .pill {
+  background: #0b1220; color: #e5e7eb; border: 1px solid #1f2937; border-radius: 999px;
+  padding: 6px 10px; cursor: pointer; font-size: 12px;
+}
+.chunk-nav .pill:hover { filter: brightness(1.1); }
+.chunk-actions .btn.tertiary { background: #0b1220; border-color: #243045; font-size: 12px; padding: 6px 10px; }
+
+details.chunk { border: 1px solid #1f2937; border-radius: 10px; padding: 6px 8px 10px; background: #0b1220; margin-bottom: 8px; }
+details.chunk[open] { background: #0c1424; }
+details.chunk > summary {
+  list-style: none; cursor: pointer; user-select: none; font-weight: 700; color: #e5e7eb;
+  display: flex; align-items: center; gap: 8px; padding: 6px 2px; margin: 0;
+}
+details.chunk > summary::-webkit-details-marker { display: none; }
+details.chunk > summary::before {
+  content: '▸'; display: inline-block; transform: rotate(0deg); transition: transform .15s ease; color: #9ca3af;
+}
+details.chunk[open] > summary::before { transform: rotate(90deg); }
+
 .totals { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .total-item { display: flex; justify-content: space-between; background: #0b1220; border: 1px solid #1f2937; padding: 10px 12px; border-radius: 10px; }
 .total-item strong { font-variant-numeric: tabular-nums; }
