@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>財務分析（バランスシート）</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <h1>財務分析（バランスシートから算出）</h1>
+      <div class="actions">
+        <button id="sampleBtn" class="btn secondary">サンプル入力</button>
+        <button id="resetBtn" class="btn">リセット</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="panel inputs">
+        <h2>入力（同一単位で入力：円／千円／百万円 など）</h2>
+
+        <div class="group">
+          <h3>資産</h3>
+          <label>
+            <span>流動資産</span>
+            <input type="number" id="currentAssets" inputmode="decimal" />
+          </label>
+          <label>
+            <span>棚卸資産（在庫）</span>
+            <input type="number" id="inventory" inputmode="decimal" />
+            <small>当座比率に使用（任意）</small>
+          </label>
+          <label>
+            <span>固定資産</span>
+            <input type="number" id="nonCurrentAssets" inputmode="decimal" />
+          </label>
+        </div>
+
+        <div class="group">
+          <h3>負債</h3>
+          <label>
+            <span>流動負債</span>
+            <input type="number" id="currentLiabilities" inputmode="decimal" />
+          </label>
+          <label>
+            <span>固定負債</span>
+            <input type="number" id="nonCurrentLiabilities" inputmode="decimal" />
+          </label>
+        </div>
+
+        <div class="group">
+          <h3>資本</h3>
+          <label>
+            <span>純資産（自己資本）</span>
+            <input type="number" id="equity" inputmode="decimal" />
+          </label>
+        </div>
+
+        <div class="group">
+          <h3>任意（より詳細な分析）</h3>
+          <label>
+            <span>有利子負債</span>
+            <input type="number" id="interestDebt" inputmode="decimal" />
+            <small>ネットD/E、有利子負債比率に使用</small>
+          </label>
+          <label>
+            <span>現金及び現金同等物</span>
+            <input type="number" id="cash" inputmode="decimal" />
+            <small>ネットD/Eに使用</small>
+          </label>
+        </div>
+
+        <div class="note">
+          入力はリアルタイムで計算されます。単位は揃えてください。
+        </div>
+      </section>
+
+      <section class="panel results">
+        <h2>指標とサマリー</h2>
+        <div id="balanceCheck" class="balance-check"></div>
+
+        <div class="totals">
+          <div class="total-item"><span>総資産</span><strong id="totalAssets">-</strong></div>
+          <div class="total-item"><span>総負債</span><strong id="totalLiabilities">-</strong></div>
+          <div class="total-item"><span>純資産</span><strong id="totalEquity">-</strong></div>
+          <div class="total-item"><span>運転資本（流動資産−流動負債）</span><strong id="workingCapital">-</strong></div>
+        </div>
+
+        <div class="metrics" id="metrics">
+          <!-- JSで項目を描画 -->
+        </div>
+
+        <div class="insights">
+          <h3>簡易インサイト</h3>
+          <ul id="insightsList">
+            <!-- JSでインサイトを描画 -->
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>ローカルで動作するシンプルな分析ツール v0.1</span>
+      <span>保存: ブラウザのローカルストレージ</span>
+    </footer>
+
+    <script src="app.js"></script>
+  </body>
+  </html>
+
