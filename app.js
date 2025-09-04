@@ -11,6 +11,13 @@
     equity: $("equity"),
     interestDebt: $("interestDebt"),
     cash: $("cash"),
+    // PL
+    netSales: $("netSales"),
+    grossProfit: $("grossProfit"),
+    operatingIncome: $("operatingIncome"),
+    netIncome: $("netIncome"),
+    interestExpense: $("interestExpense"),
+    interestIncome: $("interestIncome"),
   };
 
   const el = {
@@ -24,7 +31,10 @@
   };
 
   const btnSample = $("sampleBtn");
+  const btnImport = $("importBtn");
+  const btnPdf = $("pdfBtn");
   const btnReset = $("resetBtn");
+  const inpPdf = $("pdfFile");
 
   // Helpers
   const toNumber = (v) => {
@@ -34,6 +44,10 @@
   const pf = (ratio) =>
     Number.isFinite(ratio) ? (ratio * 100).toFixed(1) + "%" : "-";
   const nf = (n) => (Number.isFinite(n) ? n.toLocaleString("ja-JP") : "-");
+  const xf = (x) => {
+    if (x === Infinity) return "∞倍";
+    return Number.isFinite(x) ? x.toFixed(1) + "倍" : "-";
+  };
 
   const W = (x, max = 2.0) => {
     // Normalize width: 0..max -> 0..100%
@@ -70,6 +84,13 @@
       equity: 62000,
       interestDebt: 28000,
       cash: 10000,
+      // PL（同一単位）
+      netSales: 120000,
+      grossProfit: 36000,
+      operatingIncome: 12000,
+      netIncome: 8000,
+      interestExpense: 1200,
+      interestIncome: 200,
     };
     Object.entries(s).forEach(([k, v]) => (inputs[k].value = v));
     save();
@@ -80,6 +101,145 @@
     Object.values(inputs).forEach((i) => (i.value = ""));
     save();
     compute();
+  };
+
+  // -------- PDF Import (client-side using PDF.js) --------
+  const ensurePdfWorker = () => {
+    if (!window.pdfjsLib) return false;
+    try {
+      const ver = '3.11.174';
+      // Use local worker (no internet dependency)
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = `vendor/pdfjs/${ver}/pdf.worker.min.js`;
+      return true;
+    } catch { return false; }
+  };
+
+  const readFileAsArrayBuffer = (file) => new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result);
+    fr.onerror = rej;
+    fr.readAsArrayBuffer(file);
+  });
+
+  const extractPdfText = async (arrayBuffer) => {
+    const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    let all = '';
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const tc = await page.getTextContent();
+      const text = tc.items.map(it => (it.str || '')).join(' ');
+      all += `\n\n[PAGE ${p}]\n` + text;
+    }
+    return all;
+  };
+
+  const parseNumberToken = (s) => {
+    if (!s) return NaN;
+    let t = String(s)
+      .replace(/[\s,]/g, '')
+      .replace(/[▲△−–―－]/g, '-')
+      .replace(/[()]/g, (m) => (m === '(' ? '-' : ''));
+    const m = t.match(/-?\d+(?:\.\d+)?/);
+    return m ? Number(m[0]) : NaN;
+  };
+
+  const findLabeledNumber = (text, labels) => {
+    for (const lbl of labels) {
+      const idx = text.indexOf(lbl);
+      if (idx >= 0) {
+        const sub = text.slice(idx, idx + 200); // search window
+        const m = sub.match(/[-▲△−–―－()\d\s,\.]{1,30}/g);
+        if (m) {
+          for (const token of m) {
+            const val = parseNumberToken(token);
+            if (Number.isFinite(val)) return val;
+          }
+        }
+      }
+    }
+    return NaN;
+  };
+
+  const parseFinancialsFromText = (text) => {
+    // Try to detect unit like "単位:百万円" etc. If found, keep it only for user info; inputs just need consistent units.
+    const unitMatch = text.match(/単位[:：]\s*(兆円|億円|百万円|千円|円)/);
+    const unit = unitMatch ? unitMatch[1] : null;
+
+    const data = {};
+    data.currentAssets = findLabeledNumber(text, ['流動資産']);
+    data.inventory = findLabeledNumber(text, ['棚卸資産', '在庫']);
+    data.nonCurrentAssets = findLabeledNumber(text, ['固定資産']);
+    data.currentLiabilities = findLabeledNumber(text, ['流動負債']);
+    data.nonCurrentLiabilities = findLabeledNumber(text, ['固定負債']);
+    data.equity = findLabeledNumber(text, ['純資産', '自己資本']);
+    data.interestDebt = findLabeledNumber(text, ['有利子負債']);
+    data.cash = findLabeledNumber(text, ['現金及び現金同等物', '現金及び現金同等物等', '現金及び預金']);
+    data.netSales = findLabeledNumber(text, ['売上高', '売上収益']);
+    data.grossProfit = findLabeledNumber(text, ['売上総利益', '粗利']);
+    data.operatingIncome = findLabeledNumber(text, ['営業利益']);
+    data.netIncome = findLabeledNumber(text, ['当期純利益', '親会社株主に帰属する当期純利益']);
+    data.interestExpense = findLabeledNumber(text, ['支払利息']);
+    data.interestIncome = findLabeledNumber(text, ['受取利息・配当金', '受取利息及び配当金', '受取利息']);
+
+    return { data, unit };
+  };
+
+  const importFromPdfFile = async (file) => {
+    if (!ensurePdfWorker()) {
+      alert('PDF.jsの読み込みに失敗しました。インターネット接続をご確認ください。');
+      return;
+    }
+    try {
+      const ab = await readFileAsArrayBuffer(file);
+      const text = await extractPdfText(ab);
+      const { data, unit } = parseFinancialsFromText(text);
+
+      let filled = 0;
+      Object.keys(inputs).forEach((k) => {
+        if (k in data && Number.isFinite(data[k])) {
+          inputs[k].value = data[k];
+          filled++;
+        }
+      });
+      save();
+      compute();
+      alert(`PDFから${filled}項目を読み込みました。${unit ? `（単位: ${unit}）` : ''}`);
+    } catch (e) {
+      console.error(e);
+      alert('PDFの解析に失敗しました。PDFの構造により読み取れない場合があります。');
+    }
+  };
+
+  const importJSON = () => {
+    const tmpl = {
+      currentAssets: 0,
+      inventory: 0,
+      nonCurrentAssets: 0,
+      currentLiabilities: 0,
+      nonCurrentLiabilities: 0,
+      equity: 0,
+      interestDebt: 0,
+      cash: 0,
+      netSales: 0,
+      grossProfit: 0,
+      operatingIncome: 0,
+      netIncome: 0,
+      interestExpense: 0,
+      interestIncome: 0,
+    };
+    const example = JSON.stringify(tmpl, null, 2);
+    const raw = window.prompt("JSONを貼り付けてください（単位を統一）\n例:\n" + example, example);
+    if (!raw) return;
+    try {
+      const data = JSON.parse(raw);
+      Object.keys(inputs).forEach((k) => {
+        if (k in data && Number.isFinite(Number(data[k]))) inputs[k].value = data[k];
+      });
+      save();
+      compute();
+    } catch (e) {
+      alert("JSONの読み込みに失敗しました: " + e.message);
+    }
   };
 
   const assess = {
@@ -101,33 +261,45 @@
         : x >= 0.2
         ? { cls: "warn", hint: "20%〜50%は標準〜注意" }
         : { cls: "danger", hint: "20%未満は高リスク" },
-    debtToEquity: (x) =>
-      x <= 1.0
-        ? { cls: "good", hint: "1.0以下は安定" }
-        : x <= 2.0
-        ? { cls: "warn", hint: "1.0〜2.0は注意" }
-        : { cls: "danger", hint: "2.0超は高いレバレッジ" },
-    fixedLongTermFit: (x) =>
-      x <= 1.0
-        ? { cls: "good", hint: "100%以下は良好（固定資産を長期資本で賄う）" }
-        : x <= 1.2
-        ? { cls: "warn", hint: "100%〜120%は注意" }
-        : { cls: "danger", hint: "120%超は長期資本不足の可能性" },
-    interestDebtRatio: (x) =>
-      x <= 0.3
-        ? { cls: "good", hint: "30%以下は適度" }
-        : x <= 0.5
-        ? { cls: "warn", hint: "30%〜50%は注意" }
-        : { cls: "danger", hint: "50%超は負担大" },
-    netDebtToEquity: (x) =>
+    roe: (x) =>
+      x >= 0.10
+        ? { cls: "good", hint: "10%以上は良好" }
+        : x >= 0.05
+        ? { cls: "warn", hint: "5%〜10%は注意" }
+        : { cls: "danger", hint: "5%未満は低水準" },
+    opMargin: (x) =>
+      x >= 0.10
+        ? { cls: "good", hint: "10%以上は良好" }
+        : x >= 0.05
+        ? { cls: "warn", hint: "5%〜10%は注意" }
+        : { cls: "danger", hint: "5%未満は低水準" },
+    grossMargin: (x) =>
+      x >= 0.30
+        ? { cls: "good", hint: "30%以上は厚め（業種差あり）" }
+        : x >= 0.20
+        ? { cls: "warn", hint: "20%〜30%は標準" }
+        : { cls: "danger", hint: "20%未満は薄め" },
+    roa: (x) =>
+      x >= 0.05
+        ? { cls: "good", hint: "5%以上は良好" }
+        : x >= 0.02
+        ? { cls: "warn", hint: "2%〜5%は注意" }
+        : { cls: "danger", hint: "2%未満は低水準" },
+    interestCoverage: (x) =>
+      x >= 5
+        ? { cls: "good", hint: "5倍以上は安全" }
+        : x >= 2
+        ? { cls: "warn", hint: "2〜5倍は注意" }
+        : { cls: "danger", hint: "2倍未満は脆弱" },
+    gearingRatio: (x) =>
       x <= 0.5
-        ? { cls: "good", hint: "0.5以下は良好" }
+        ? { cls: "good", hint: "50%以下は低レバレッジ" }
         : x <= 1.0
-        ? { cls: "warn", hint: "0.5〜1.0は注意" }
-        : { cls: "danger", hint: "1.0超は高いレバレッジ" },
+        ? { cls: "warn", hint: "50%〜100%は注意" }
+        : { cls: "danger", hint: "100%超は高レバレッジ" },
   };
 
-  const renderMetric = (key, label, value, widthBase, hint) => {
+  const renderMetric = ({ key, label, value, format = "percent", widthBase = 1.0, formula, hint }) => {
     const box = document.createElement("div");
     box.className = "metric";
 
@@ -135,19 +307,37 @@
     const assessFn = assess[key];
     const a = assessFn ? assessFn(v) : null;
 
-    if (a) box.classList.add(a.cls === "good" ? "" : a.cls);
+    // Add class only for non-"good" states to avoid empty token errors
+    if (a && a.cls && a.cls !== "good") box.classList.add(a.cls);
 
     const labelEl = document.createElement("div");
     labelEl.className = "label";
-    labelEl.textContent = label;
+    // 項目名
+    const labelText = document.createElement("span");
+    labelText.textContent = label;
+    labelEl.appendChild(labelText);
+    // 目安（項目名の横）
+    const assessText = a ? a.hint : hint;
+    if (assessText) {
+      const guideline = document.createElement("span");
+      guideline.className = "guideline";
+      guideline.textContent = `目安: ${assessText}`;
+      labelEl.appendChild(guideline);
+    }
 
     const valueEl = document.createElement("div");
     valueEl.className = "value";
-    valueEl.textContent = key.endsWith("Ratio") || key.includes("Ratio") || key.includes("To")
-      ? pf(v)
-      : Number.isFinite(v)
-      ? nf(v)
-      : "-";
+    if (format === "percent") valueEl.textContent = pf(v);
+    else if (format === "x") valueEl.textContent = xf(v);
+    else valueEl.textContent = Number.isFinite(v) ? nf(v) : "-";
+
+    // 式（項目名の下）
+    if (formula) {
+      const formulaEl = document.createElement("div");
+      formulaEl.className = "formula";
+      formulaEl.textContent = `式: ${formula}`;
+      box.appendChild(formulaEl);
+    }
 
     const bar = document.createElement("div");
     bar.className = "bar";
@@ -155,14 +345,9 @@
     fill.style.width = `${W(v, widthBase)}%`;
     bar.appendChild(fill);
 
-    const hintEl = document.createElement("div");
-    hintEl.className = "hint";
-    hintEl.textContent = a ? a.hint : hint || "";
-
     box.appendChild(labelEl);
     box.appendChild(valueEl);
     box.appendChild(bar);
-    box.appendChild(hintEl);
 
     el.metrics.appendChild(box);
   };
@@ -177,18 +362,41 @@
     const EQ = toNumber(inputs.equity.value);
     const IBD = toNumber(inputs.interestDebt.value);
     const CASH = toNumber(inputs.cash.value);
+    // PL
+    const NS = toNumber(inputs.netSales.value);
+    const GP = toNumber(inputs.grossProfit.value);
+    const OI = toNumber(inputs.operatingIncome.value);
+    const NI = toNumber(inputs.netIncome.value);
+    const IE = toNumber(inputs.interestExpense.value);
+    const II = toNumber(inputs.interestIncome.value);
 
-    const TA = CA + NCA;
+    const rawTA = CA + NCA;
     const TL = CL + NCL;
+    // 総資産の推定: 資産側入力が空でも、負債＋純資産が入っていればそちらを採用
+    const TA = rawTA === 0 && (TL + EQ) > 0 ? (TL + EQ) : rawTA;
 
+    // 指標（KPI）計算式
+    // 流動比率 = 流動資産 ÷ 流動負債
     const currentRatio = CL === 0 ? NaN : CA / CL;
+    // 当座比率 = (流動資産 − 棚卸資産) ÷ 流動負債
     const quickRatio = CL === 0 ? NaN : (CA - INV) / CL;
+    // 自己資本比率 = 自己資本 ÷ 総資産
     const equityRatio = TA === 0 ? NaN : EQ / TA;
-    const debtRatio = TA === 0 ? NaN : TL / TA;
-    const debtToEquity = EQ === 0 ? NaN : TL / EQ;
-    const fixedLongTermFit = (EQ + NCL) === 0 ? NaN : NCA / (EQ + NCL);
-    const interestDebtRatio = TA === 0 ? NaN : IBD / TA;
-    const netDebtToEquity = EQ === 0 ? NaN : (IBD - CASH) / EQ;
+    const debtRatio = TA === 0 ? NaN : TL / TA; // 参考：負債比率 = 負債 ÷ 総資産
+    // ROE（自己資本利益率）= 当期純利益 ÷ 自己資本
+    const roe = EQ === 0 ? NaN : NI / EQ;
+    // 売上高営業利益率 = 営業利益 ÷ 売上高
+    const opMargin = NS === 0 ? NaN : OI / NS;
+    // 売上高総利益率 = 売上総利益 ÷ 売上高
+    const grossMargin = NS === 0 ? NaN : GP / NS;
+    // ROA（総資産利益率）= 当期純利益 ÷ 総資産
+    const roa = TA === 0 ? NaN : NI / TA;
+    // インタレストカバレッジレシオ = (営業利益 + 受取利息・配当金) ÷ 支払利息
+    const interestCoverage = IE === 0
+      ? (OI + II) > 0 ? Infinity : NaN
+      : (OI + II) / IE;
+    // ギアリング比率 = 有利子負債 ÷ 自己資本
+    const gearingRatio = EQ === 0 ? NaN : IBD / EQ;
     const workingCapital = CA - CL;
 
     // Totals
@@ -217,36 +425,62 @@
 
     // Metrics render
     el.metrics.innerHTML = "";
-    renderMetric("currentRatio", "流動比率", currentRatio, 3.0);
-    renderMetric("quickRatio", "当座比率", quickRatio, 2.0);
-    renderMetric("equityRatio", "自己資本比率", equityRatio, 1.0);
-    renderMetric("debtToEquity", "D/Eレシオ（負債/自己資本）", debtToEquity, 3.0);
-    renderMetric("fixedLongTermFit", "固定長期適合率", fixedLongTermFit, 2.0);
-    if (IBD > 0 || CASH > 0) {
-      renderMetric("interestDebtRatio", "有利子負債比率（総資産）", interestDebtRatio, 1.0);
-      renderMetric("netDebtToEquity", "ネットD/E（有利子負債−現金）/自己資本", netDebtToEquity, 2.0);
-    }
+    // 1) 流動比率（流動資産 ÷ 流動負債）
+    renderMetric({ key: "currentRatio", label: "流動比率", value: currentRatio, format: "percent", widthBase: 3.0, formula: "流動資産 ÷ 流動負債 × 100" });
+    // 2) 当座比率（(流動資産 − 棚卸資産) ÷ 流動負債）
+    renderMetric({ key: "quickRatio", label: "当座比率", value: quickRatio, format: "percent", widthBase: 2.0, formula: "(流動資産 − 棚卸資産) ÷ 流動負債 × 100" });
+    // 3) 自己資本比率（自己資本 ÷ 総資産）
+    renderMetric({ key: "equityRatio", label: "自己資本比率", value: equityRatio, format: "percent", widthBase: 1.0, formula: "自己資本 ÷ 総資産 × 100" });
+    // 4) ROE（当期純利益 ÷ 自己資本）
+    renderMetric({ key: "roe", label: "ROE（自己資本利益率）", value: roe, format: "percent", widthBase: 0.3, formula: "当期純利益 ÷ 自己資本 × 100" });
+    // 5) 売上高営業利益率（営業利益 ÷ 売上高）
+    renderMetric({ key: "opMargin", label: "売上高営業利益率", value: opMargin, format: "percent", widthBase: 0.3, formula: "営業利益 ÷ 売上高 × 100" });
+    // 6) 売上高総利益率（売上総利益 ÷ 売上高）
+    renderMetric({ key: "grossMargin", label: "売上高総利益率", value: grossMargin, format: "percent", widthBase: 0.6, formula: "売上総利益 ÷ 売上高 × 100" });
+    // 7) ROA（当期純利益 ÷ 総資産）
+    renderMetric({ key: "roa", label: "ROA（総資産利益率）", value: roa, format: "percent", widthBase: 0.2, formula: "当期純利益 ÷ 総資産 × 100" });
+    // 8) インタレストカバレッジレシオ（営業利益＋受取利息・配当金 ÷ 支払利息）
+    renderMetric({ key: "interestCoverage", label: "インタレストカバレッジレシオ", value: interestCoverage, format: "x", widthBase: 10, formula: "(営業利益＋受取利息・配当金) ÷ 支払利息" });
+    // 9) ギアリング比率（有利子負債 ÷ 自己資本）
+    renderMetric({ key: "gearingRatio", label: "ギアリング比率（有利子負債/自己資本）", value: gearingRatio, format: "percent", widthBase: 2.0, formula: "有利子負債 ÷ 自己資本 × 100" });
 
     // Insights
     const insights = [];
+    // 流動性
     if (Number.isFinite(currentRatio)) {
       if (currentRatio >= 1.5) insights.push("短期支払能力は良好（流動比率 150%以上）");
       else if (currentRatio < 1.0) insights.push("流動比率 100%未満：短期資金繰りに注意");
     }
-    if (Number.isFinite(quickRatio) && quickRatio < 0.8)
-      insights.push("当座比率が低め：棚卸資産依存や現金化の遅れに留意");
+    if (Number.isFinite(quickRatio)) {
+      if (quickRatio < 0.8) insights.push("当座比率が低め：棚卸資産依存や現金化の遅れに留意");
+      else if (quickRatio >= 1.0) insights.push("当座比率は良好（100%以上）");
+    }
+    // 安全性
     if (Number.isFinite(equityRatio)) {
       if (equityRatio >= 0.5) insights.push("自己資本比率は堅実（50%以上）");
       else if (equityRatio < 0.2) insights.push("自己資本比率 20%未満：財務レバレッジが高い");
     }
-    if (Number.isFinite(debtToEquity) && debtToEquity > 2.0)
-      insights.push("D/E>2：負債依存度が高い。金利上昇に要注意");
-    if (Number.isFinite(fixedLongTermFit) && fixedLongTermFit > 1.0)
-      insights.push("固定資産が長期資本を上回る：資本の長短ミスマッチ");
-    if (IBD > 0 && Number.isFinite(interestDebtRatio) && interestDebtRatio > 0.5)
-      insights.push("有利子負債比率が高い：利息負担の重さに注意");
-    if (Number.isFinite(netDebtToEquity) && netDebtToEquity < 0)
-      insights.push("ネットキャッシュ：実質無借金の状態");
+    if (Number.isFinite(gearingRatio)) {
+      if (gearingRatio > 1.0) insights.push("ギアリングが高い：有利子負債依存度が高い");
+      else if (gearingRatio <= 0.5) insights.push("ギアリングは低め（50%以下）");
+    }
+    if (Number.isFinite(interestCoverage)) {
+      if (interestCoverage < 2) insights.push("インタレストカバレッジが低い：利払い余力に注意");
+      else if (interestCoverage >= 5) insights.push("利払い余力は十分（5倍以上）");
+    }
+    // 収益性
+    if (Number.isFinite(roe)) {
+      if (roe < 0.05) insights.push("ROEが低水準：資本効率の改善余地");
+      else if (roe >= 0.10) insights.push("ROEは高水準（10%以上）");
+    }
+    if (Number.isFinite(opMargin)) {
+      if (opMargin < 0.05) insights.push("営業利益率が低め：コスト構造や価格戦略を再検討");
+      else if (opMargin >= 0.10) insights.push("営業利益率は10%以上で健全");
+    }
+
+    if (insights.length === 0) {
+      insights.push("特筆すべき注意点はありません。各指標の目安を参照してください。");
+    }
 
     el.insightsList.innerHTML = insights.map((t) => `<li>${t}</li>`).join("");
   };
@@ -259,10 +493,15 @@
     });
   });
   btnSample.addEventListener("click", sample);
+  btnImport.addEventListener("click", importJSON);
+  btnPdf.addEventListener("click", () => inpPdf.click());
+  inpPdf.addEventListener("change", () => {
+    const f = inpPdf.files && inpPdf.files[0];
+    if (f) importFromPdfFile(f);
+  });
   btnReset.addEventListener("click", resetAll);
 
   // Init
   load();
   compute();
 })();
-

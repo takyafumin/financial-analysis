@@ -11,6 +11,8 @@
       <h1>財務分析（バランスシートから算出）</h1>
       <div class="actions">
         <button id="sampleBtn" class="btn secondary">サンプル入力</button>
+        <button id="importBtn" class="btn secondary">インポート（JSON）</button>
+        <button id="pdfBtn" class="btn secondary">PDFから読み込み</button>
         <button id="resetBtn" class="btn">リセット</button>
       </div>
     </header>
@@ -57,6 +59,34 @@
         </div>
 
         <div class="group">
+          <h3>損益計算書（PL）</h3>
+          <label>
+            <span>売上高</span>
+            <input type="number" id="netSales" inputmode="decimal" />
+          </label>
+          <label>
+            <span>売上総利益</span>
+            <input type="number" id="grossProfit" inputmode="decimal" />
+          </label>
+          <label>
+            <span>営業利益</span>
+            <input type="number" id="operatingIncome" inputmode="decimal" />
+          </label>
+          <label>
+            <span>当期純利益</span>
+            <input type="number" id="netIncome" inputmode="decimal" />
+          </label>
+          <label>
+            <span>支払利息</span>
+            <input type="number" id="interestExpense" inputmode="decimal" />
+          </label>
+          <label>
+            <span>受取利息・配当金</span>
+            <input type="number" id="interestIncome" inputmode="decimal" />
+          </label>
+        </div>
+
+        <div class="group">
           <h3>任意（より詳細な分析）</h3>
           <label>
             <span>有利子負債</span>
@@ -77,6 +107,10 @@
 
       <section class="panel results">
         <h2>指標とサマリー</h2>
+        <div class="insights summary">
+          <h3>簡易インサイト（サマリー）</h3>
+          <ul id="insightsList"></ul>
+        </div>
         <div id="balanceCheck" class="balance-check"></div>
 
         <div class="totals">
@@ -89,13 +123,6 @@
         <div class="metrics" id="metrics">
           <!-- JSで項目を描画 -->
         </div>
-
-        <div class="insights">
-          <h3>簡易インサイト</h3>
-          <ul id="insightsList">
-            <!-- JSでインサイトを描画 -->
-          </ul>
-        </div>
       </section>
     </main>
 
@@ -103,8 +130,8 @@
       <span>ローカルで動作するシンプルな分析ツール v0.1</span>
       <span>保存: ブラウザのローカルストレージ</span>
     </footer>
-
+    <input type="file" id="pdfFile" accept="application/pdf" style="display:none" />
+    <script src="vendor/pdfjs/3.11.174/pdf.min.js"></script>
     <script src="app.js"></script>
   </body>
   </html>
-
